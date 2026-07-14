@@ -555,12 +555,18 @@ def compare_pair(so_number, sap_df, indent_df):
         sap_row = sap_lookup.get(key)
 
         # ── SPL1 composite check (TYPE + SIZE + BORE + CLASS + MOC vs SAP SPL1) ──
+        size_mm_col_name = "SIZE  \nmm  "
+        indent_type_val  = indent_row.get("TYPE", "")
+        indent_size_val  = indent_row.get(size_mm_col_name, "")
+        indent_bore_val  = indent_row.get("Bore", "")
+        indent_class_val = indent_row.get("CLASS", "")
+        indent_moc_val   = indent_row.get("MOC", "")
         indent_composite_display = (
-            f"TYPE={indent_row.get('TYPE', '')} | "
-            f"SIZE={indent_row.get('SIZE  \\nmm  ', '')} | "
-            f"BORE={indent_row.get('Bore', '')} | "
-            f"CLASS={indent_row.get('CLASS', '')} | "
-            f"MOC={indent_row.get('MOC', '')}"
+            f"TYPE={indent_type_val} | "
+            f"SIZE={indent_size_val} | "
+            f"BORE={indent_bore_val} | "
+            f"CLASS={indent_class_val} | "
+            f"MOC={indent_moc_val}"
         )
         if sap_row is None:
             records.append({
