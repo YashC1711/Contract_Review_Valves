@@ -29,7 +29,6 @@ FIELD_MAPPING = {
     "Inspection2":    ["INSP2"],
     "Inspection3":    ["INSP3"],
     "PKG/\n GSK":     ["GASKET", "GLAND PACKING SET"],
-    "Spls":           ["SPL1", "SPL2", "SPL3", "Body specials", "Bonnet specials"],
 }
 
 # Display-friendly indent field names (for the output "Field" column)
@@ -45,7 +44,6 @@ INDENT_DISPLAY_NAME = {
     "Inspection2":    "Inspection2",
     "Inspection3":    "Inspection3",
     "PKG/\n GSK":     "PKG/GSK",
-    "Spls":           "Spls",
 }
 
 # Nominal pipe size: mm → inch string (DN to NPS)
@@ -73,6 +71,57 @@ MM_TO_INCH = {
     500: '20"',
     600: '24"',
 }
+
+
+def spl1_composite_match(indent_row, sap_spl1):
+    """
+    Compare:
+    TYPE + SIZE(mm->inch) + BORE + CLASS + MOC
+    against SAP SPL1.
+    If >=50% fields match => MATCH
+    Else => MISMATCH
+    """
+    sap_text = (
+        str(sap_spl1)
+        .upper()
+        .replace("-", " ")
+        .replace("_", " ")
+        .strip()
+    )
+    comparison_values = []
+    # TYPE
+    type_val = str(indent_row.get("TYPE", "")).strip().upper()
+    if type_val:
+        comparison_values.append(type_val)
+    # SIZE
+    try:
+        size_mm = int(float(indent_row.get("SIZE  \nmm  ", "")))
+        size_inch = MM_TO_INCH.get(size_mm, str(size_mm))
+        comparison_values.append(str(size_inch).upper())
+    except (ValueError, TypeError):
+        pass
+    # BORE
+    bore_val = str(indent_row.get("Bore", "")).strip().upper()
+    if bore_val:
+        comparison_values.append(bore_val)
+    # CLASS
+    class_val = str(indent_row.get("CLASS", "")).strip().upper()
+    if class_val:
+        comparison_values.append(class_val)
+    # MOC
+    moc_val = str(indent_row.get("MOC", "")).strip().upper()
+    if moc_val:
+        comparison_values.append(moc_val)
+    total_fields = len(comparison_values)
+    if total_fields == 0:
+        return False, 0
+    matched_fields = 0
+    for value in comparison_values:
+        if value in sap_text:
+            matched_fields += 1
+    match_percentage = (matched_fields / total_fields) * 100
+    return match_percentage >= 50, round(match_percentage, 2)
+
 
 # Sheet-name signatures used to classify a file by its actual content,
 # since filenames are no longer a reliable classification signal.
@@ -414,7 +463,7 @@ def token_set_match(a, b):
 
 
 # Fields that use set-based token comparison
-TOKEN_SET_FIELDS = {"PKG/GSK", "Spls"}
+TOKEN_SET_FIELDS = {"PKG/GSK"}
 
 
 def compare_values(indent_raw, sap_raw, field_name):
@@ -505,6 +554,37 @@ def compare_pair(so_number, sap_df, indent_df):
 
         sap_row = sap_lookup.get(key)
 
+        # ── SPL1 composite check (TYPE + SIZE + BORE + CLASS + MOC vs SAP SPL1) ──
+        indent_composite_display = (
+            f"TYPE={indent_row.get('TYPE', '')} | "
+            f"SIZE={indent_row.get('SIZE  \\nmm  ', '')} | "
+            f"BORE={indent_row.get('Bore', '')} | "
+            f"CLASS={indent_row.get('CLASS', '')} | "
+            f"MOC={indent_row.get('MOC', '')}"
+        )
+        if sap_row is None:
+            records.append({
+                "SO Number":    so_number,
+                "POS No":       pos_no,
+                "Line No":      line_no,
+                "Field":        "SPL1 Composite Check",
+                "Indent Value": indent_composite_display,
+                "SAP Value":    "",
+                "Result":       "MISSING IN SAP",
+            })
+        else:
+            sap_spl1_value = sap_row.get("SPL1", "")
+            is_match, match_percent = spl1_composite_match(indent_row, sap_spl1_value)
+            records.append({
+                "SO Number":    so_number,
+                "POS No":       pos_no,
+                "Line No":      line_no,
+                "Field":        "SPL1 Composite Check",
+                "Indent Value": indent_composite_display,
+                "SAP Value":    f"{normalize_value(sap_spl1_value)} [Match%={match_percent}]",
+                "Result":       "MATCHED" if is_match else "MISMATCHED",
+            })
+
         for indent_col, sap_cols in FIELD_MAPPING.items():
             display_field = INDENT_DISPLAY_NAME[indent_col]
             indent_raw = indent_row.get(indent_col, "")
@@ -546,6 +626,15 @@ def compare_pair(so_number, sap_df, indent_df):
     for _, sap_row in sap_df.iterrows():
         key = (sap_row["POSLNO"], sap_row["SORDITM"])
         if key not in indent_keys:
+            records.append({
+                "SO Number":    so_number,
+                "POS No":       sap_row["POSLNO"],
+                "Line No":      sap_row["SORDITM"],
+                "Field":        "SPL1 Composite Check",
+                "Indent Value": "",
+                "SAP Value":    normalize_value(sap_row.get("SPL1", "")),
+                "Result":       "MISSING IN INDENT",
+            })
             for indent_col, sap_cols in FIELD_MAPPING.items():
                 display_field = INDENT_DISPLAY_NAME[indent_col]
                 if len(sap_cols) == 1:
